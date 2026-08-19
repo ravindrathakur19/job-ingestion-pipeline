@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Ingestion Pipeline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0d10;
+    --panel: #12171c;
+    --panel-border: #1f2830;
+    --text: #dde6ec;
+    --muted: #6d7f8c;
+    --ok: #3fb96f;
+    --warn: #d9a441;
+    --err: #e0605a;
+    --blocked: #7c6fd9;
+    --accent: #4fb8c9;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'Inter', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  header.top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 28px; flex-wrap: wrap; gap: 8px; }
+  header.top h1 { font-family: var(--mono); font-size: 18px; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
+  header.top h1 span { color: var(--muted); font-weight: 400; }
+  .last-sync { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* Signature element: the pipeline flow strip */
+  .flow {
+    display: flex;
+    align-items: stretch;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 18px 16px;
+    margin-bottom: 24px;
+    overflow-x: auto;
+    gap: 0;
+  }
+  .flow-stage {
+    flex: 1;
+    min-width: 108px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    padding: 0 8px;
+  }
+  .flow-stage .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--panel-border);
+    margin-bottom: 8px;
+    box-shadow: 0 0 0 4px transparent;
+    transition: background 0.4s ease, box-shadow 0.4s ease;
+  }
+  .flow-stage.active .dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(79,184,201,0.15); }
+  .flow-stage .label { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .flow-stage.active .label { color: var(--text); }
+  .flow-line {
+    position: absolute;
+    top: 4px;
+    left: -50%;
+    width: 100%;
+    height: 2px;
+    background: var(--panel-border);
+    z-index: -1;
+  }
+  .flow-stage:first-child .flow-line { display: none; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+  @media (max-width: 700px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px;
+    padding: 16px;
+  }
+  .stat .n { font-family: var(--mono); font-size: 26px; font-weight: 600; }
+  .stat .l { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 18px 20px; margin-bottom: 20px; }
+  .panel h2 { font-family: var(--mono); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 14px; }
+
+  .source-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--panel-border); }
+  .source-row:last-child { border-bottom: none; }
+  .status-pill {
+    font-family: var(--mono); font-size: 11px; padding: 3px 9px; border-radius: 20px; text-transform: uppercase;
+    letter-spacing: 0.03em; flex-shrink: 0;
+  }
+  .status-pill.healthy { background: rgba(63,185,111,0.15); color: var(--ok); }
+  .status-pill.degraded { background: rgba(217,164,65,0.15); color: var(--warn); }
+  .status-pill.blocked { background: rgba(124,111,217,0.15); color: var(--blocked); }
+  .status-pill.broken { background: rgba(224,96,90,0.15); color: var(--err); }
+  .source-name { font-family: var(--mono); font-size: 13px; min-width: 160px; }
+  .source-msg { font-size: 12px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; border-bottom: 1px solid var(--panel-border); }
+  td { padding: 10px 8px; font-size: 13px; border-bottom: 1px solid var(--panel-border); }
+  td a { color: var(--accent); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 40px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>job_ingestion<span>.pipeline</span></h1>
+    <div class="last-sync" id="lastSync">loading…</div>
+  </header>
+
+  <div class="flow" id="flow">
+    <div class="flow-stage" data-stage="fetch"><div class="flow-line"></div><div class="dot"></div><div class="label">Fetch</div></div>
+    <div class="flow-stage" data-stage="validate"><div class="flow-line"></div><div class="dot"></div><div class="label">Validate</div></div>
+    <div class="flow-stage" data-stage="normalize"><div class="flow-line"></div><div class="dot"></div><div class="label">Normalize</div></div>
+    <div class="flow-stage" data-stage="dedupe"><div class="flow-line"></div><div class="dot"></div><div class="label">Dedupe</div></div>
+    <div class="flow-stage" data-stage="store"><div class="flow-line"></div><div class="dot"></div><div class="label">Store</div></div>
+  </div>
+
+  <div class="grid" id="stats">
+    <div class="stat"><div class="n" id="statTotal">–</div><div class="l">Total jobs stored</div></div>
+    <div class="stat"><div class="n" id="statNew">–</div><div class="l">New (last run)</div></div>
+    <div class="stat"><div class="n" id="statDup">–</div><div class="l">Duplicates removed</div></div>
+    <div class="stat"><div class="n" id="statFail">–</div><div class="l">Failed / degraded runs</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Source health</h2>
+    <div id="sources"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Latest jobs</h2>
+    <table id="jobsTable">
+      <thead><tr><th>Title</th><th>Company</th><th>Location</th><th>Source</th></tr></thead>
+      <tbody id="jobsBody"></tbody>
+    </table>
+    <div class="empty" id="jobsEmpty" style="display:none;">No jobs stored yet. Trigger a sync to populate the dashboard.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Recent sync runs</h2>
+    <table>
+      <thead><tr><th>Source</th><th>Status</th><th>Fetched</th><th>New</th><th>Dupes</th><th>Note</th></tr></thead>
+      <tbody id="runsBody"></tbody>
+    </table>
+  </div>
+
+  <footer>SQLite-backed demo · rotation: weworkremotely_rss → remoteok_api fallback</footer>
+</div>
+
+<script>
+async function refresh() {
+  const res = await fetch('/api/dashboard.json');
+  const data = await res.json();
+
+  document.getElementById('lastSync').textContent = data.last_sync_human || 'never synced';
+  document.getElementById('statTotal').textContent = data.total_jobs;
+  document.getElementById('statNew').textContent = data.last_run_new_jobs;
+  document.getElementById('statDup').textContent = data.last_run_duplicates;
+  document.getElementById('statFail').textContent = data.failed_or_degraded_runs;
+
+  // Light up flow stages if the last run actually reached "ok"
+  const stages = document.querySelectorAll('.flow-stage');
+  stages.forEach((s, i) => {
+    s.classList.toggle('active', data.last_run_ok && i <= 4);
+  });
+
+  const sourcesEl = document.getElementById('sources');
+  sourcesEl.innerHTML = '';
+  data.sources.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'source-row';
+    row.innerHTML = `
+      <span class="status-pill ${s.state.toLowerCase()}">${s.state}</span>
+      <span class="source-name">${s.name}</span>
+      <span class="source-msg">${s.last_message || 'no runs yet'}</span>
+    `;
+    sourcesEl.appendChild(row);
+  });
+
+  const jobsBody = document.getElementById('jobsBody');
+  jobsBody.innerHTML = '';
+  document.getElementById('jobsEmpty').style.display = data.jobs.length ? 'none' : 'block';
+  data.jobs.forEach(j => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><a href="${j.url}" target="_blank" rel="noopener">${j.title}</a></td>
+      <td>${j.company}</td>
+      <td>${j.location}</td>
+      <td class="tag">${j.source}</td>
+    `;
+    jobsBody.appendChild(tr);
+  });
+
+  const runsBody = document.getElementById('runsBody');
+  runsBody.innerHTML = '';
+  data.recent_runs.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="tag">${r.source}</td>
+      <td><span class="status-pill ${r.status === 'ok' ? 'healthy' : (r.status === 'empty' ? 'degraded' : 'broken')}">${r.status}</span></td>
+      <td>${r.jobs_fetched}</td>
+      <td>${r.new_jobs}</td>
+      <td>${r.duplicates_removed}</td>
+      <td class="source-msg">${r.message || ''}</td>
+    `;
+    runsBody.appendChild(tr);
+  });
+}
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
